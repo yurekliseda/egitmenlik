@@ -122,11 +122,13 @@ SONRA.coz = async () => {
   $('#coz-liste').innerHTML = liste.map((s) => {
     const kayit = JSON.parse(localStorage.getItem(cozAnahtar(s.id)) || 'null');
     const yarim = kayit && !kayit.bitti ? Object.keys(kayit.cevaplar).length : 0;
+    const bekleyen = kayit && kayit.bitti && kayit.kayit && !kayit.kaydedildi;
     const once = cozumler.filter((c) => c.sinavId === s.id);
     const son = once[once.length - 1];
     return `<div class="kart">
       <div class="satir"><h3>${esc(s.ad)}</h3><span class="etiket">${s.soruSayisi} soru</span></div>
       <div class="kucuk">${s.anahtarli ? (s.anahtarli < s.soruSayisi ? `${s.anahtarli} sorunun cevabı var` : 'Cevap anahtarı var') : 'Cevap anahtarı henüz yok: cevapların kaydedilir, sonra puanlanır'}${son && son.toplam ? ` · Son: %${yuzde(son.dogru, son.toplam)}` : ''}</div>
+      ${bekleyen ? `<p class="kucuk" id="sonuc-kayit">Son çözdüğün sonucun henüz kaydedilmedi. <button class="btn ikincil" data-sonuc-kaydet="${esc(s.id)}">Şimdi kaydet</button></p>` : ''}
       <div class="tuslar">
         ${yarim ? `<button class="btn" data-coz="${esc(s.id)}" data-mod="${kayit.mod}" data-devam="1">▶︎ Devam et (${yarim}/${s.soruSayisi})</button>` : ''}
         <button class="btn ${yarim ? 'ikincil' : ''}" data-coz="${esc(s.id)}" data-mod="sinav">📝 Sınav modu</button>
@@ -135,14 +137,21 @@ SONRA.coz = async () => {
     </div>`;
   }).join('') || '<p class="bos">Henüz tıklamalı sınav yok.</p>';
   document.querySelectorAll('[data-coz]').forEach((b) => b.addEventListener('click', () => cozBaslat(b.dataset.coz, b.dataset.mod, !!b.dataset.devam)));
+  document.querySelectorAll('[data-sonuc-kaydet]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true; if (await sonucKaydet(b.dataset.sonucKaydet)) sayfaAc('coz'); else b.disabled = false;
+  }));
 };
 
 async function cozBaslat(id, mod, devam) {
   const bilgi = (await sinavListesi()).find((s) => s.id === id);
+  if (!bilgi) { durumGoster('Sınav bulunamadı. Sayfayı yenile.', true); return; }
   try {
     COZ.sinav = await jsonOku(bilgi.dosya);
   } catch (e) { durumGoster(e.message, true); return; }
   const eski = JSON.parse(localStorage.getItem(cozAnahtar(id)) || 'null');
+  if (eski && eski.kayit && !eski.kaydedildi && !(await sonucKaydet(id))) {
+    durumGoster('Önceki sonucun henüz kaydedilmedi. İnternet bağlantını kontrol edip tekrar dene.', true); return;
+  }
   COZ.durum = devam && eski && !eski.bitti ? eski : { mod, i: 0, cevaplar: {}, baslangic: Date.now(), bitti: false };
   cozKaydet();
   sayfaAc('soru');
@@ -256,11 +265,27 @@ async function sinavBitir() {
     not: `Uygulamada çözüldü (${sure} dk).${r.bos.length ? ' Boş: ' + r.bos.map((q) => q.no).join(', ') + '.' : ''}${r.anahtarli.length ? '' : ' Cevap anahtarı yok; Claude puanlayacak.'}`,
     dosya: '', cevapAnahtari: '', cevaplarim: D.cevaplar,
   };
+  D.kayit = kayit; D.kaydedildi = false; cozKaydet(); // kayıt başarısız olursa telefonda kalsın
+  await sonucKaydet(S.id);
+}
+
+/** Telefonda bekleyen sınav sonucunu Sınavlar'a yazar. Başarısız olursa kayıt kaybolmaz, tekrar denenebilir. */
+async function sonucKaydet(sinavId) {
+  const D = JSON.parse(localStorage.getItem(cozAnahtar(sinavId)) || 'null');
+  if (!D || !D.kayit || D.kaydedildi) return true;
+  const yaz = (m) => { const el = $('#sonuc-kayit'); if (el) el.innerHTML = m; };
   try {
-    V.sinavlar = await jsonGuncelle('data/sinavlar.json', (d) => { d.push(kayit); }, `Sınav çözüldü: ${S.ad}`);
-    const el = $('#sonuc-kayit'); if (el) el.textContent = 'Sonuç Sınavlar bölümüne kaydedildi ✓';
+    V.sinavlar = await jsonGuncelle('data/sinavlar.json', (d) => { if (!d.some((x) => x.id === D.kayit.id)) d.push(D.kayit); }, `Sınav çözüldü: ${D.kayit.ad}`);
+    D.kaydedildi = true;
+    localStorage.setItem(cozAnahtar(sinavId), JSON.stringify(D));
+    if (COZ.durum && COZ.sinav && COZ.sinav.id === sinavId) COZ.durum.kaydedildi = true;
+    yaz('Sonuç Sınavlar bölümüne kaydedildi ✓');
+    return true;
   } catch (e) {
-    const el = $('#sonuc-kayit'); if (el) el.textContent = 'Sonuç kaydedilemedi: ' + e.message;
+    yaz(`Sonuç kaydedilemedi: ${esc(e.message)}<br>Sonucun telefonda duruyor. <button class="btn ikincil" data-sonuc-kaydet="${esc(sinavId)}">Tekrar kaydet</button>`);
+    const b = document.querySelector('[data-sonuc-kaydet]');
+    if (b) b.addEventListener('click', () => { b.disabled = true; sonucKaydet(sinavId); });
+    return false;
   }
 }
 

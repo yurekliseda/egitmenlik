@@ -67,8 +67,11 @@ function b64Oku(b64) {
 
 // ---------- Depo erişimi ----------
 const shaOnbellek = {};
+/** Dosya yolunu API adresi için kodlar (#, ?, %, & gibi karakterler bozmasın). */
+const yolKodla = (yol) => yol.split('/').map(encodeURIComponent).join('/');
 
 async function ghIstek(yol, secenek = {}) {
+  if (!token()) { const e = new Error('GitHub anahtarı girilmedi.'); e.anahtarYok = true; throw e; }
   const r = await fetch(API + yol, {
     cache: 'no-store', // iPhone eski (önbellekteki) sürümü vermesin; yoksa 409 hatası çıkar
     ...secenek,
@@ -92,9 +95,9 @@ async function ghIstek(yol, secenek = {}) {
 /** Gizli depodan metin dosyası okur (her zaman en güncel hali). */
 async function dosyaOku(yol) {
   if (!token()) { const e = new Error('GitHub anahtarı girilmedi.'); e.anahtarYok = true; throw e; }
-  const j = await ghIstek(`/contents/${encodeURI(yol)}?ref=${DAL}&t=${Date.now()}`);
+  const j = await ghIstek(`/contents/${yolKodla(yol)}?ref=${DAL}&t=${Date.now()}`);
   shaOnbellek[yol] = j.sha;
-  if (j.content === '' && j.size > 0) return (await veriBlob(yol)).text(); // 1 MB'tan büyük dosya
+  if (!j.content && j.size > 0) return (await veriBlob(yol)).text(); // 1 MB'tan büyük dosya
   return b64Oku(j.content);
 }
 
@@ -102,7 +105,8 @@ async function dosyaOku(yol) {
 const blobOnbellek = {};
 async function veriBlob(yol) {
   if (blobOnbellek[yol]) return blobOnbellek[yol];
-  const r = await fetch(`${API}/contents/${encodeURI(yol)}?ref=${DAL}`, {
+  if (!token()) { const e = new Error('GitHub anahtarı girilmedi.'); e.anahtarYok = true; throw e; }
+  const r = await fetch(`${API}/contents/${yolKodla(yol)}?ref=${DAL}`, {
     cache: 'no-store',
     headers: { Accept: 'application/vnd.github.raw', Authorization: `Bearer ${token()}`, 'X-GitHub-Api-Version': '2022-11-28' },
   });
@@ -116,9 +120,14 @@ const TURLER = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jp
   doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8' };
 
 /** Sayfadaki <img data-veri="yol"> resimlerini gizli depodan yükler. */
+const resimUrl = {};
 function veriGorselleri(kok = document) {
   kok.querySelectorAll('img[data-veri]:not([src])').forEach(async (img) => {
-    try { img.src = URL.createObjectURL(await veriBlob(img.dataset.veri)); }
+    try {
+      const yol = img.dataset.veri;
+      if (!resimUrl[yol]) resimUrl[yol] = URL.createObjectURL(await veriBlob(yol)); // her yol için tek adres
+      img.src = resimUrl[yol];
+    }
     catch { img.alt = 'Resim yüklenemedi'; }
   });
 }
@@ -129,11 +138,13 @@ async function belgeAc(yol, ad) {
   kat.className = 'katman';
   kat.innerHTML = `<div class="katman-ust"><b>${esc(ad || yol.split('/').pop())}</b><button class="btn ikincil" id="katman-kapat">Kapat ✕</button></div><div class="katman-ic"><p class="bos">Açılıyor…</p></div>`;
   document.body.appendChild(kat);
-  kat.querySelector('#katman-kapat').addEventListener('click', () => kat.remove());
+  let url = null;
+  kat.querySelector('#katman-kapat').addEventListener('click', () => { kat.remove(); if (url) URL.revokeObjectURL(url); });
   const ic = kat.querySelector('.katman-ic');
   try {
     const blob = await veriBlob(yol);
-    const url = URL.createObjectURL(blob);
+    if (!kat.isConnected) return; // yüklenirken kapatıldı
+    url = URL.createObjectURL(blob);
     const dosyaAdi = (ad ? slug(ad) + '.' + yol.split('.').pop() : yol.split('/').pop());
     const indir = `<a class="btn ikincil tam" href="${url}" download="${esc(dosyaAdi)}">⬇︎ Dosyayı aç / paylaş</a>`;
     if (blob.type.startsWith('image/')) ic.innerHTML = `<img src="${url}" style="width:100%;border-radius:8px">` + indir;
@@ -156,17 +167,17 @@ async function dosyaYaz(yol, icerik, mesaj, b64 = false) {
     ...(sha ? { sha } : {}),
   });
   const shaAl = async () => {
-    try { return (await ghIstek(`/contents/${encodeURI(yol)}?ref=${DAL}&t=${Date.now()}`)).sha; }
+    try { return (await ghIstek(`/contents/${yolKodla(yol)}?ref=${DAL}&t=${Date.now()}`)).sha; }
     catch (e) { if (e.status === 404) return undefined; throw e; }
   };
   let sha = shaOnbellek[yol] ?? await shaAl();
   try {
-    const j = await ghIstek(`/contents/${encodeURI(yol)}`, { method: 'PUT', body: govde(sha) });
+    const j = await ghIstek(`/contents/${yolKodla(yol)}`, { method: 'PUT', body: govde(sha) });
     shaOnbellek[yol] = j.content.sha;
   } catch (e) {
     if ((e.status !== 409 && e.status !== 422) || !b64) throw e; // JSON'da jsonGuncelle yeniden dener
     sha = await shaAl(); // yüklenen dosya: güncel sha ile bir kez daha dene
-    const j = await ghIstek(`/contents/${encodeURI(yol)}`, { method: 'PUT', body: govde(sha) });
+    const j = await ghIstek(`/contents/${yolKodla(yol)}`, { method: 'PUT', body: govde(sha) });
     shaOnbellek[yol] = j.content.sha;
   }
 }
@@ -456,7 +467,9 @@ SONRA.sinavlar = () => {
     const yeni = { dogru: sayi(f.dogru.value), toplam: sayi(f.toplam.value), yanlislar: f.yanlislar.value.trim(), not: f.not.value.trim() };
     try {
       V.sinavlar = await jsonGuncelle('data/sinavlar.json', (d) => {
-        Object.assign(d.find((x) => x.id === f.dataset.id), yeni);
+        const hedef = d.find((x) => x.id === f.dataset.id);
+        if (!hedef) throw new Error('Bu sınav kaydı artık yok. Sayfayı yenile.');
+        Object.assign(hedef, yeni);
       }, `Sınav güncellendi: ${f.dataset.id}`);
       sayfaAc('sinavlar');
     } catch (err) { btn.disabled = false; if (err.message !== 'token yok') durumGoster(err.message, true); }
@@ -601,8 +614,8 @@ SONRA.belgeler = () => {
     if (!confirm(`"${belge.ad}" silinsin mi?`)) return;
     b.disabled = true;
     try {
-      const sha = (await ghIstek(`/contents/${encodeURI(belge.dosya)}?ref=${DAL}&t=${Date.now()}`)).sha;
-      await ghIstek(`/contents/${encodeURI(belge.dosya)}`, { method: 'DELETE', body: JSON.stringify({ message: `Belge silindi: ${belge.ad}`, sha, branch: DAL }) });
+      const sha = (await ghIstek(`/contents/${yolKodla(belge.dosya)}?ref=${DAL}&t=${Date.now()}`)).sha;
+      await ghIstek(`/contents/${yolKodla(belge.dosya)}`, { method: 'DELETE', body: JSON.stringify({ message: `Belge silindi: ${belge.ad}`, sha, branch: DAL }) });
     } catch (err) { if (err.status !== 404) { b.disabled = false; durumGoster(err.message, true); return; } }
     try {
       V.belgeler = await jsonGuncelle('data/belgeler.json', (d) => d.filter((x) => x.dosya !== belge.dosya), `Belge listesinden çıkarıldı: ${belge.ad}`);
@@ -647,7 +660,11 @@ SONRA.eksikler = () => {
     catch (e) { btn.disabled = false; if (e.message !== 'token yok') durumGoster(e.message, true); }
   };
   // Not: güncel dosyada aynı konuyu adına göre bul (sıra başka yerden değişmiş olabilir)
-  const bul = (d, i) => d.find((x) => x.konu === V.eksikler[i].konu) || d[i];
+  const bul = (d, i) => {
+    const x = V.eksikler[i] && d.find((y) => y.konu === V.eksikler[i].konu);
+    if (!x) throw new Error('Bu eksik konu değişmiş ya da silinmiş. Sayfayı yenile.');
+    return x;
+  };
   document.querySelectorAll('[data-eksik]').forEach((b) => b.addEventListener('click', () => {
     const i = +b.dataset.eksik, durum = b.dataset.durum;
     kaydet(b, (d) => { bul(d, i).durum = durum; }, `Eksik konu ${durum === 'duzeldi' ? 'düzeldi' : 'yeniden açıldı'}: ${V.eksikler[i].konu}`);
@@ -693,6 +710,7 @@ SONRA.tekrar = () => {
     try {
       V.tekrar = await jsonGuncelle('data/tekrar.json', (d) => {
         const x = d.find((y) => y.id === t.id);
+        if (!x) throw new Error('Bu tekrar kartı artık yok. Sayfayı yenile.');
         x.sonTekrar = [...(x.sonTekrar || []), bugunISO()];
       }, `Tekrar edildi: ${t.baslik}`);
       sayfaAc('tekrar');
@@ -797,7 +815,10 @@ function konus() {
   u.rate = OKU.hiz;
   const benim = OKU.i;
   u.onend = () => { if (OKU.caliyor && OKU.i === benim) { OKU.i++; konus(); } };
-  u.onerror = (e) => { if (e.error !== 'interrupted' && e.error !== 'canceled') console.warn('Okuma hatası', e.error); };
+  u.onerror = (e) => {
+    if (e.error === 'interrupted' || e.error === 'canceled') return;
+    durdur(); durumGoster('Sesli okuma durdu. ▶︎ ile tekrar başlat.', true);
+  };
   speechSynthesis.speak(u);
   okumaVurgula();
 }
@@ -836,7 +857,7 @@ $('#o-kapat').addEventListener('click', () => {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && OKU.caliyor && OKU.kilit === null) ekranAcikTut(true);
 });
-if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => {};
+if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => { if (aktifSayfa === 'ayarlar') sayfaAc('ayarlar'); };
 
 // --- Ayarlar ---
 SAYFALAR.ayarlar = () => {
