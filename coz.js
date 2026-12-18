@@ -145,13 +145,13 @@ SONRA.coz = async () => {
 async function cozBaslat(id, mod, devam) {
   const bilgi = (await sinavListesi()).find((s) => s.id === id);
   if (!bilgi) { durumGoster('Sınav bulunamadı. Sayfayı yenile.', true); return; }
-  try {
-    COZ.sinav = await jsonOku(bilgi.dosya);
-  } catch (e) { durumGoster(e.message, true); return; }
   const eski = JSON.parse(localStorage.getItem(cozAnahtar(id)) || 'null');
   if (eski && eski.kayit && !eski.kaydedildi && !(await sonucKaydet(id))) {
     durumGoster('Önceki sonucun henüz kaydedilmedi. İnternet bağlantını kontrol edip tekrar dene.', true); return;
   }
+  let sinav;
+  try { sinav = await jsonOku(bilgi.dosya); } catch (e) { durumGoster(e.message, true); return; }
+  COZ.sinav = sinav;
   COZ.durum = devam && eski && !eski.bitti ? eski : { mod, i: 0, cevaplar: {}, baslangic: Date.now(), bitti: false };
   cozKaydet();
   sayfaAc('soru');
