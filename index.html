@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Eğitmenlik Çalışma</title>
+  <meta name="theme-color" content="#0e3d7e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Eğitmenlik">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="icon" href="icon-180.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css?v=3">
+</head>
+<body>
+  <header class="topbar">
+    <h1 id="sayfa-basligi">Bugün</h1>
+    <button id="ayar-btn" class="icon-btn" aria-label="Ayarlar">⚙︎</button>
+  </header>
+
+  <div id="durum" class="durum" hidden></div>
+
+  <main id="icerik" aria-live="polite">
+    <p class="bos">Yükleniyor…</p>
+  </main>
+
+  <!-- Sesli okuma çubuğu -->
+  <div id="oynatici" class="oynatici" hidden>
+    <div class="oynatici-baslik" id="oynatici-baslik"></div>
+    <div class="oynatici-ilerleme"><div id="oynatici-bar"></div></div>
+    <div class="oynatici-tuslar">
+      <button id="o-geri" aria-label="Önceki paragraf">⏮</button>
+      <button id="o-oynat" class="buyuk" aria-label="Oynat / duraklat">⏸</button>
+      <button id="o-ileri" aria-label="Sonraki paragraf">⏭</button>
+      <button id="o-hiz" aria-label="Okuma hızı">1×</button>
+      <button id="o-kapat" aria-label="Kapat">✕</button>
+    </div>
+  </div>
+
+  <nav class="altmenu" id="altmenu">
+    <button data-sayfa="bugun"><span>📅</span>Bugün</button>
+    <button data-sayfa="moduller"><span>📚</span>Modüller</button>
+    <button data-sayfa="sinavlar"><span>📝</span>Sınavlar</button>
+    <button data-sayfa="eksikler"><span>🎯</span>Eksikler</button>
+    <button data-sayfa="tekrar"><span>🔁</span>Tekrar</button>
+    <button data-sayfa="dinle"><span>🎧</span>Dinle</button>
+    <button data-sayfa="belgeler"><span>📁</span>Belgeler</button>
+  </nav>
+
+  <script src="app.js?v=3"></script>
+  <script src="coz.js?v=3"></script>
+</body>
+</html>
